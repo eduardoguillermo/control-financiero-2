@@ -5067,7 +5067,7 @@ function btnAyuda(ancla) {
     return `<button onclick="window.open('./instructivo.html#${ancla}','_blank','width=1100,height=750,resizable=yes,scrollbars=yes')" title="Ver ayuda" style="background:#f59e0b;border:none;color:#1e293b;border-radius:50%;width:20px;height:20px;font-size:10px;font-weight:800;cursor:pointer;padding:0;line-height:1;margin-left:8px;flex-shrink:0;vertical-align:middle;box-shadow:0 1px 4px rgba(0,0,0,0.3);" class="no-print">?</button>`;
 }
 
-const APP_VERSION = 'v3.8.64-dev1';
+const APP_VERSION = 'v3.8.65-dev1';
 const GDRIVE_CLIENT_ID='1049169592532-is5j1j4s1bmgrc9tsq48slrgul8fbj17.apps.googleusercontent.com';
 const GDRIVE_SCOPE='https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.readonly';
 const CF_DRIVE_FOLDER = 'ControlFinanciero'; // misma carpeta visible que prod: dev solo LEE, nunca escribe (ver driveSubir deshabilitado)
@@ -6393,7 +6393,27 @@ async function cfGmailBuscarGastos(token) {
     return gastos;
 }
 
+// Sugerencia para Pagomiscuentas: el servicio vinculado a ese número; si no hay, por nombre solo cuando no hay dudas
+function cfServicioPagomiscuentas(datos, lista) {
+    const vinculado = lista.find(s => (s.pmcIds || []).includes(datos.pmcClave));
+    if (vinculado) return vinculado;
+    const limpiar = x => (x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const empresa = limpiar(datos.comercio);
+    const candidatos = lista.filter(s => {
+        const n = limpiar(s.nombre);
+        return (empresa.length >= 4 && n.includes(empresa.substring(0, 8))) || (n.length >= 4 && empresa.includes(n.substring(0, 8)));
+    });
+    if (candidatos.length !== 1) return null;
+    // Ya vinculado a otro número de la misma empresa: es otra línea
+    const prefijo = datos.pmcClave.split('|')[0] + '|';
+    return (candidatos[0].pmcIds || []).some(k => k.startsWith(prefijo)) ? null : candidatos[0];
+}
+
 function cfGmailYaRegistrado(datos) {
+    if (datos.pmcClave) {
+        return listaServicios.some(s => (s.pmcIds || []).includes(datos.pmcClave)
+            && Math.abs((s.pagado || 0) - (datos.monto || 0)) < 0.01 && s.fPago === datos.fecha);
+    }
     const needle = (datos.comercio || '').toLowerCase().replace(/[^a-z0-9]/g, '').substring(0, 10);
     const fecha  = datos.fecha || '';
     const monto  = datos.monto || 0;
@@ -6431,9 +6451,9 @@ function cfGmailMostrarSiguiente() {
         if (cfGmailIdx < cfGmailQueue.length) setTimeout(cfGmailMostrarSiguiente, 200);
         return;
     }
-    // Pagomiscuentas: primero el servicio ya vinculado; si no, se sugiere por nombre y se elige de la lista
-    const servicioMatch = (datos.pmcClave && listaServicios.find(s => (s.pmcIds || []).includes(datos.pmcClave)))
-        || cfBuscarServicioMatch(datos.comercio, datos.moneda === 'USD');
+    const servicioMatch = datos.pmcClave
+        ? cfServicioPagomiscuentas(datos, listaServicios)
+        : cfBuscarServicioMatch(datos.comercio, datos.moneda === 'USD');
     if (servicioMatch || (datos.pmcClave && listaServicios.length)) {
         cfAbrirModalPagoServicio(datos, servicioMatch);
     } else {
@@ -6735,7 +6755,7 @@ function cfAbrirModalPagoServicio(datos, servicio) {
             <div style="flex:1;"><label style="font-size:11px;font-weight:600;color:#94a3b8;text-transform:uppercase;display:block;margin-bottom:4px;">Fecha de pago</label>
             <input type="date" id="cf-gm-srv-fecha" value="${datos.fecha || fechaHoy}" style="width:100%;padding:9px 11px;border:1.5px solid #334155;border-radius:8px;background:#0f172a;color:#f1f5f9;font-size:14px;box-sizing:border-box;"></div>
         </div>
-        <div style="font-size:11px;color:#64748b;margin-bottom:14px;">Comercio: <span style="color:#94a3b8;font-weight:600;">${datos.comercio}</span>${datos.pmcClave ? '' : ` · ${datos.tipo_tarjeta} terminada en ${datos.tarjeta}`}</div>
+        <div style="font-size:11px;color:#64748b;margin-bottom:14px;">Comercio: <span style="color:#94a3b8;font-weight:600;">${datos.comercio}</span>${datos.pmcClave ? ` · Identificación: <b style="color:#f1f5f9;">${datos.pmcClave.split('|')[1]}</b>` : ` · ${datos.tipo_tarjeta} terminada en ${datos.tarjeta}`}</div>
         <div style="display:flex;gap:8px;margin-bottom:8px;">
             <button onclick="cfConfirmarPagoServicio('${servicio ? servicio.id : ''}')" style="flex:1;padding:12px;border-radius:10px;font-size:14px;font-weight:700;border:none;background:#0f766e;color:white;cursor:pointer;">✓ Asentar pago</button>
         </div>
